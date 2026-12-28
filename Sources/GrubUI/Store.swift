@@ -4,12 +4,16 @@ import Observation
 
 @MainActor @Observable
 public final class Store {
-    enum Phase: Equatable { case looking, ready, eating, done(Int64, refused: Int) }
-
-    enum BinState: Equatable { case closed, asking, showing([String]), emptying, note(String) }
+    enum Phase: Equatable { case looking, ready, eating, done(Int64, refused: Int, binEmptied: Bool) }
 
     var phase = Phase.looking
-    var bin = BinState.closed
+    /// What Finder said is in the Trash. Only asked for when the user ticks or opens that row.
+    var binNames: [String]?
+    var binTicked = false
+    var binOpen = false
+    var binAsking = false
+    /// Said once, for example when Finder is not allowed or the Trash was empty.
+    var binNote: String?
     var found: [String: [Morsel]] = [:]
     var chosen: Set<String> = []
     var confirming = false
@@ -19,7 +23,7 @@ public final class Store {
     var burping = false
     /// What the user ticked or unticked, kept when the panel is reopened.
     private var decisions: [String: Bool] = [:]
-    private var scanning = false
+    private(set) var scanning = false
     private let cleaner: Cleaner
 
     public init() {
@@ -45,8 +49,7 @@ public final class Store {
     var fullness: Double { min(1, log2(1 + Double(leftover ?? totalBytes) / 1e9) / 5) }
 
     var mood: Mood {
-        if bin == .emptying { return .chewing }
-        return switch phase {
+        switch phase {
         case .eating: .chewing
         case .done: burping ? .burping : .smug
         case .looking: .idle
@@ -55,11 +58,10 @@ public final class Store {
     }
 
     func look() async {
-        guard phase != .eating, !scanning, !burping, !binIsBusy else { return }
+        guard phase != .eating, !scanning, !burping else { return }
         scanning = true
         defer { scanning = false }
-        phase = .looking
-        leftover = nil
+        // Keep showing the last result while looking again, so the panel never blanks.
         confirming = false
         let cleaner = cleaner
         let results = await withTaskGroup(of: (String, [Morsel]).self) { group in
@@ -68,14 +70,22 @@ public final class Store {
             for await (id, morsels) in group { all[id] = morsels }
             return all
         }
+        guard phase != .eating else { return }
+        leftover = nil
+        if !binAsking { (binTicked, binOpen, binNames) = (false, false, nil) }
+        if case .done = phase { binNote = nil }
         found = results
         chosen = Set(results.values.joined().filter { decisions[$0.id] ?? $0.place.selectedByDefault }.map(\.id))
         phase = .ready
     }
 
+    var nothingPicked: Bool { menu.isEmpty && !binTicked }
+    /// Things the user put there themselves, so deleting them takes a second click.
+    var personal: Int { installers.count + (binTicked ? binNames?.count ?? 0 : 0) }
+
     func feed() async {
-        guard phase == .ready, !menu.isEmpty else { return }
-        if !installers.isEmpty && !confirming { confirming = true; return }
+        guard phase == .ready, !nothingPicked, !binAsking else { return }
+        if personal > 0 && !confirming { confirming = true; return }
         let cleaner = cleaner, menu = menu
         phase = .eating
         leftover = totalBytes
@@ -87,38 +97,58 @@ public final class Store {
             leftover = (leftover ?? 0) - bite.bytes
         }
         confirming = false
+        let binEmptied = binTicked ? await emptyBin() : false
         found = [:]
-        phase = .done(meal.bytes, refused: meal.refused.count)
-        guard !meal.eaten.isEmpty else { return }
+        phase = .done(meal.bytes, refused: meal.refused.count, binEmptied: binEmptied)
+        guard !meal.eaten.isEmpty || binEmptied else { return }
         burping = true
         try? await Task.sleep(for: .seconds(2.5))
         burping = false
     }
 
-    var binIsBusy: Bool {
-        switch bin { case .asking, .showing, .emptying: true; case .closed, .note: false }
+    func toggleBin() async {
+        confirming = false
+        if binTicked { binTicked = false; return }
+        guard await askBin() else { return }
+        (binTicked, binOpen) = (true, true)
     }
 
     func openBin() async {
-        guard !binIsBusy, phase != .eating else { return }
-        bin = .asking
-        do {
-            let names = try await Bin.names()
-            bin = names.isEmpty ? .note("The Trash is already empty.") : .showing(names)
-        } catch { bin = .note(explain(error)) }
+        if binOpen { binOpen = false } else if await askBin() { binOpen = true }
     }
 
-    func emptyBin() async {
-        guard case .showing(let seen) = bin else { return }
-        bin = .emptying
+    /// Returns true when there is something in the Trash.
+    private func askBin() async -> Bool {
+        guard !binAsking, phase == .ready else { return false }
+        binAsking = true
+        defer { binAsking = false }
         do {
-            // If something new landed in the Trash, show it before deleting it.
-            let current = try await Bin.names()
-            guard current == seen else { bin = current.isEmpty ? .note("The Trash is already empty.") : .showing(current); return }
+            let names = try await Bin.names()
+            (binNames, binNote) = (names, names.isEmpty ? "The Trash is already empty." : nil)
+            return !names.isEmpty
+        } catch {
+            (binNames, binNote) = (nil, explain(error))
+            return false
+        }
+    }
+
+    private func emptyBin() async -> Bool {
+        let seen = binNames
+        (binTicked, binOpen, binNames, binNote) = (false, false, nil, nil)
+        do {
+            // Never delete something the user was not shown.
+            guard try await Bin.names() == seen else {
+                binNote = "The Trash changed after you looked, so I left it. Rescan and tick it again."
+                return false
+            }
             try await Bin.empty()
             let left = try await Bin.names().count
-            bin = .note(left == 0 ? "Trash emptied. Fine. That was delicious." : "Finder left \(left) items in the Trash.")
-        } catch { bin = .note(explain(error)) }
+            if left > 0 { binNote = "Finder left \(left) items in the Trash." }
+            return left == 0
+        } catch {
+            binNote = explain(error)
+            return false
+        }
     }
 
     private func explain(_ error: Error) -> String {

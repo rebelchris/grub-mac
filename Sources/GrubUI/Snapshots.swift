@@ -14,15 +14,16 @@ import SwiftUI
     let caches = Set(found.filter { $0.key != "installers" }.values.joined().map(\.id))
     let ready = Store(phase: .ready, found: found, chosen: caches); ready.expanded = ["npm"]
     let confirm = Store(phase: .ready, found: found, chosen: caches); confirm.toggle(Place.all.last!); confirm.confirming = true
-    let burp = Store(phase: .done(9_800_000_000, refused: 2), found: [:], chosen: []); burp.burping = true
+    let burp = Store(phase: .done(9_800_000_000, refused: 2, binEmptied: true), found: [:], chosen: []); burp.burping = true
     let stuffed = Store(phase: .looking, found: Dictionary(uniqueKeysWithValues: [sample("npm", [("content-v2", 32_000_000_000)])]), chosen: [])
-    let bin = Store(phase: .ready, found: [:], chosen: []); bin.bin = .showing(["content-v2", "downloads", "holiday-notes.txt"])
-    let emptied = Store(phase: .ready, found: [:], chosen: []); emptied.bin = .note("Trash emptied. Fine. That was delicious.")
+    let bin = Store(phase: .ready, found: found, chosen: caches)
+    (bin.binNames, bin.binTicked, bin.binOpen) = (["holiday-notes.txt", "old-screenshot.png"], true, true)
+    let emptied = Store(phase: .done(0, refused: 0, binEmptied: true), found: [:], chosen: [])
     let states: [(String, Store, ColorScheme)] = [
         ("ready", ready, .light), ("confirm", confirm, .dark),
         ("eating", Store(phase: .eating, found: found, chosen: caches), .light),
         ("burp", burp, .dark),
-        ("smug", Store(phase: .done(9_800_000_000, refused: 0), found: [:], chosen: []), .light),
+        ("smug", Store(phase: .done(9_800_000_000, refused: 0, binEmptied: false), found: [:], chosen: []), .light),
         ("stuffed", stuffed, .dark), ("bin", bin, .light), ("emptied", emptied, .dark),
         ("clean", Store(phase: .ready, found: [:], chosen: []), .light),
     ]

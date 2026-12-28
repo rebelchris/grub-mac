@@ -15,71 +15,51 @@ public struct Panel: View {
     public var body: some View {
         VStack(spacing: 0) {
             GrubView(mood: store.mood, fullness: store.fullness, frozenTime: frozenTime)
-                .frame(height: 156)
+                .frame(height: listing ? 156 : 180)
                 .padding(.top, 14)
+                .frame(maxHeight: listing ? nil : .infinity, alignment: .bottom)
                 .background(alignment: .bottom) { plum.opacity(0.22).frame(height: 22) }
                 .background(plum.opacity(0.12))
-            VStack(spacing: 14) {
-                switch store.bin {
-                case .asking: quip("Asking Finder…")
-                case .emptying: quip("Mine. Don’t watch.")
-                case .showing(let names): binContents(names)
-                case .closed, .note: junk
+            VStack(spacing: 12) {
+                headline
+                switch store.phase {
+                case .looking, .eating: EmptyView()
+                case .ready:
+                    ScrollView { rows }
+                    if let note = store.binNote { message(note) }
+                    Button(cleanLabel) { Task { await store.feed() } }
+                        .buttonStyle(BigButton(color: store.confirming ? Color(red: 0.72, green: 0.22, blue: 0.20) : plum))
+                        .disabled(store.nothingPicked || store.binAsking)
+                case .done(_, let refused, _):
+                    if refused > 0 { message("\(refused) left alone because they were in use or had changed.") }
+                    if let note = store.binNote { message(note) }
                 }
                 HStack(spacing: 2) {
-                    if store.phase != .looking && store.phase != .eating && !store.binIsBusy {
-                        Button("What’s big?") { NSApp.activate(); openWindow(id: "big") }
-                        Button("Empty Trash…") { Task { await store.openBin() } }.disabled(store.burping)
-                        Button("Rescan") { Task { await store.look() } }.disabled(store.burping)
-                    }
+                    Button("What’s big?") { NSApp.activate(); openWindow(id: "big") }
+                    Button("Rescan") { Task { await store.look() } }
+                        .disabled(store.scanning || store.burping || store.binAsking || store.phase == .eating)
                     Spacer()
-                    Button("Quit") { NSApp.terminate(nil) }.disabled(store.phase == .eating || store.bin == .emptying)
+                    Button("Quit") { NSApp.terminate(nil) }.disabled(store.phase == .eating)
                 }
                 .buttonStyle(QuietButton())
             }
             .padding(16)
         }
-        .frame(width: 340)
+        // One size for every state: menu bar windows leave gaps when their content resizes.
+        .frame(width: 340, height: 580)
     }
 
-    @ViewBuilder private var junk: some View {
-        headline
-        switch store.phase {
-        case .looking, .eating: EmptyView()
-        case .ready:
-            if !store.places.isEmpty {
-                list
-                Button(eatLabel) { Task { await store.feed() } }
-                    .buttonStyle(BigButton(color: store.confirming ? Color(red: 0.72, green: 0.22, blue: 0.20) : plum))
-                    .disabled(store.menu.isEmpty)
-            }
-        case .done(_, let refused):
-            if refused > 0 {
-                Text("\(refused) left alone because they were in use or had changed.")
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        if case .note(let text) = store.bin {
-            Text(text).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-        }
+    /// Without a list to show, Grub's scene grows to fill the panel.
+    private var listing: Bool { store.phase == .ready }
+
+    private func message(_ text: String) -> some View {
+        Text(text).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder private func binContents(_ names: [String]) -> some View {
-        let list = VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(names.enumerated()), id: \.offset) { Text($0.element).lineLimit(1).truncationMode(.middle).help($0.element) }
-        }
-        .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
-        quip(names.count == 1 ? "1 thing in the Trash" : "\(names.count) things in the Trash")
-        if frozenTime != nil { list } else { ViewThatFits(in: .vertical) { list; ScrollView { list } }.frame(maxHeight: 240) }
-        Button("Delete them for good") { Task { await store.emptyBin() } }
-            .buttonStyle(BigButton(color: Color(red: 0.72, green: 0.22, blue: 0.20)))
-        Button("Keep them") { store.bin = .closed }.buttonStyle(QuietButton())
-    }
-
-    private var eatLabel: String {
-        if store.menu.isEmpty { return "Pick something" }
-        if store.confirming { return "Really delete \(store.installers.count == 1 ? "the installer" : "\(store.installers.count) installers") too?" }
-        return "Delete \(size(store.menuBytes))"
+    private var cleanLabel: String {
+        if store.confirming { return "Really delete \(store.personal) of your own files?" }
+        if store.menu.isEmpty { return store.binTicked ? "Empty Trash" : "Pick something" }
+        return "Clean \(size(store.menuBytes))\(store.binTicked ? " and Trash" : "")"
     }
 
     @ViewBuilder private var headline: some View {
@@ -88,8 +68,9 @@ public struct Panel: View {
         case .eating: quip("Mine. Don’t watch.")
         case .ready where store.places.isEmpty: quip("Ugh. Spotless. Disgusting.")
         case .ready: figure(store.totalBytes, "of junk")
-        case .done(0, _): quip("Hmph. Got nothing.")
-        case .done(let bytes, _):
+        case .done(0, _, true): quip("Trash emptied. Fine. That was delicious.")
+        case .done(0, _, false): quip("Hmph. Got nothing.")
+        case .done(let bytes, _, _):
             VStack(spacing: 4) { figure(bytes, "freed"); quip("Fine. That was delicious.") }
         }
     }
@@ -100,12 +81,56 @@ public struct Panel: View {
     }
 
     private var rows: some View {
-        VStack(spacing: 0) { ForEach(store.places) { PlaceRow(place: $0, store: store) } }
-    }
-    @ViewBuilder private var list: some View {
-        if frozenTime != nil { rows } else {
-            ViewThatFits(in: .vertical) { rows; ScrollView { rows } }.frame(maxHeight: 340)
+        VStack(spacing: 0) {
+            BinRow(store: store)
+            ForEach(store.places) { PlaceRow(place: $0, store: store) }
         }
+    }
+}
+
+/// The Trash, as one more thing to tick.
+private struct BinRow: View {
+    let store: Store
+
+    var body: some View {
+        let count = store.binNames?.count ?? 0
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Button { Task { await store.toggleBin() } } label: {
+                    HStack(spacing: 10) {
+                        Tick(state: store.binTicked ? .on : .off)
+                        Text("Empty the Trash").fontWeight(.medium)
+                        Spacer(minLength: 8)
+                        if store.binAsking { ProgressView().controlSize(.small) } else if count > 0 {
+                            Text(count == 1 ? "1 item" : "\(count) items").monospacedDigit()
+                        }
+                    }
+                }
+                .buttonStyle(RowButton(height: 34))
+                .accessibilityValue(store.binTicked ? "Selected" : "Not selected")
+                Button { Task { await store.openBin() } } label: { Chevron(open: store.binOpen) }
+                    .buttonStyle(RowButton(height: 34)).fixedSize()
+                    .accessibilityLabel(store.binOpen ? "Hide Trash items" : "Show Trash items")
+            }
+            .disabled(store.binAsking)
+            if store.binOpen {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array((store.binNames ?? []).enumerated()), id: \.offset) {
+                        Text($0.element).font(.callout).lineLimit(1).truncationMode(.middle).help($0.element)
+                            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                    }
+                }
+                .padding(.leading, 36).padding(.trailing, 38)
+            }
+        }
+    }
+}
+
+private struct Chevron: View {
+    let open: Bool
+    var body: some View {
+        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 14)
     }
 }
 
@@ -122,18 +147,15 @@ struct PlaceRow: View {
                 Button { store.toggle(place) } label: {
                     HStack(spacing: 10) {
                         Tick(state: tick)
-                        Text(place.name).fontWeight(.medium)
-                        if busy { Text("open now").foregroundStyle(.secondary) }
+                        Text(place.name).fontWeight(.medium).lineLimit(1)
+                        if busy { Text("open now").foregroundStyle(.secondary).lineLimit(1).fixedSize() }
                         Spacer(minLength: 8)
                         Text(size(store.bytes(place))).monospacedDigit()
                     }
                 }
                 .buttonStyle(RowButton(height: 34)).disabled(busy)
                 .accessibilityValue("\(picked) of \(morsels.count) selected")
-                Button { store.expanded.formSymmetricDifference([place.id]) } label: {
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 14)
-                }
+                Button { store.expanded.formSymmetricDifference([place.id]) } label: { Chevron(open: open) }
                 .buttonStyle(RowButton(height: 34)).fixedSize()
                 .accessibilityLabel(open ? "Hide \(place.name) items" : "Show \(place.name) items")
             }
@@ -222,13 +244,15 @@ public struct GrubScene: Scene {
     public var body: some Scene {
         MenuBarExtra {
             Panel(store: store)
-                .task { await store.look() }
                 // Look afresh each time the panel opens.
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
                     guard (note.object as? NSWindow)?.title != BigWindow.title else { return }
                     Task { await store.look() }
                 }
-        } label: { Image(nsImage: menuBarIcon) }
+        } label: {
+            // The icon exists from launch, so the first scan is done before the panel opens.
+            Image(nsImage: menuBarIcon).task { await store.look() }
+        }
         .menuBarExtraStyle(.window)
         Window(BigWindow.title, id: "big") { BigWindow(finder: finder) }
             .defaultSize(width: 560, height: 640)
