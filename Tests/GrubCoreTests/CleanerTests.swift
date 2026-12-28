@@ -119,6 +119,7 @@ func refusesNamesThatAreNotDirectChildren(name: String) throws {
     #expect(Set(allowed) == Set(caches.map { "/\($0.path)/" }))
     #expect(plist["com.apple.security.app-sandbox"] as? Bool == true)
     #expect(!plist.keys.contains { $0.contains("network") })
+    #expect(plist["com.apple.security.temporary-exception.apple-events"] as? [String] == ["com.apple.finder"])
     for place in Place.all {
         #expect(!place.path.hasPrefix("/") && !place.path.contains(".."))
         if place.rule == .cache { #expect(place.path.split(separator: "/").count >= 2) }

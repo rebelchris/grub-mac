@@ -18,6 +18,8 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Grub asks Finder what is in the Trash and to empty it, only when you click Empty Trash.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Grub looks for old installers in Downloads.</string>
 </dict>

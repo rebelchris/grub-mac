@@ -6,7 +6,10 @@ import Observation
 public final class Store {
     enum Phase: Equatable { case looking, ready, eating, done(Int64, refused: Int) }
 
+    enum BinState: Equatable { case closed, asking, showing([String]), emptying, note(String) }
+
     var phase = Phase.looking
+    var bin = BinState.closed
     var found: [String: [Morsel]] = [:]
     var chosen: Set<String> = []
     var confirming = false
@@ -42,7 +45,8 @@ public final class Store {
     var fullness: Double { min(1, log2(1 + Double(leftover ?? totalBytes) / 1e9) / 5) }
 
     var mood: Mood {
-        switch phase {
+        if bin == .emptying { return .chewing }
+        return switch phase {
         case .eating: .chewing
         case .done: burping ? .burping : .smug
         case .looking: .idle
@@ -51,7 +55,7 @@ public final class Store {
     }
 
     func look() async {
-        guard phase != .eating, !scanning, !burping else { return }
+        guard phase != .eating, !scanning, !burping, !binIsBusy else { return }
         scanning = true
         defer { scanning = false }
         phase = .looking
@@ -89,6 +93,41 @@ public final class Store {
         burping = true
         try? await Task.sleep(for: .seconds(2.5))
         burping = false
+    }
+
+    var binIsBusy: Bool {
+        switch bin { case .asking, .showing, .emptying: true; case .closed, .note: false }
+    }
+
+    func openBin() async {
+        guard !binIsBusy, phase != .eating else { return }
+        bin = .asking
+        do {
+            let names = try await Bin.names()
+            bin = names.isEmpty ? .note("The Trash is already empty.") : .showing(names)
+        } catch { bin = .note(explain(error)) }
+    }
+
+    func emptyBin() async {
+        guard case .showing(let seen) = bin else { return }
+        bin = .emptying
+        do {
+            // If something new landed in the Trash, show it before deleting it.
+            let current = try await Bin.names()
+            guard current == seen else { bin = current.isEmpty ? .note("The Trash is already empty.") : .showing(current); return }
+            try await Bin.empty()
+            let left = try await Bin.names().count
+            bin = .note(left == 0 ? "Trash emptied. Fine. That was delicious." : "Finder left \(left) items in the Trash.")
+        } catch { bin = .note(explain(error)) }
+    }
+
+    private func explain(_ error: Error) -> String {
+        switch error as? Bin.Problem {
+        case .notAllowed: "Turn on Finder for Grub in System Settings, under Privacy & Security, Automation."
+        case .cancelled: "Cancelled. Check the Trash to see what is left."
+        case .failed(let code): "Finder could not do that (error \(code))."
+        case nil: "Finder could not do that."
+        }
     }
 
     func toggle(_ place: Place) { set(morsels(place), to: !morsels(place).allSatisfy { chosen.contains($0.id) }) }

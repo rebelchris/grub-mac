@@ -19,34 +19,59 @@ public struct Panel: View {
                 .background(alignment: .bottom) { plum.opacity(0.22).frame(height: 22) }
                 .background(plum.opacity(0.12))
             VStack(spacing: 14) {
-                headline
-                switch store.phase {
-                case .looking, .eating: EmptyView()
-                case .ready:
-                    if !store.places.isEmpty {
-                        list
-                        Button(eatLabel) { Task { await store.feed() } }
-                            .buttonStyle(BigButton(color: store.confirming ? Color(red: 0.72, green: 0.22, blue: 0.20) : plum))
-                            .disabled(store.menu.isEmpty)
-                    }
-                case .done(_, let refused):
-                    if refused > 0 {
-                        Text("\(refused) left alone because they were in use or had changed.")
-                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    }
+                switch store.bin {
+                case .asking: quip("Asking Finder…")
+                case .emptying: quip("Mine. Don’t watch.")
+                case .showing(let names): binContents(names)
+                case .closed, .note: junk
                 }
                 HStack {
-                    if store.phase != .looking && store.phase != .eating {
+                    if store.phase != .looking && store.phase != .eating && !store.binIsBusy {
+                        Button("Empty Trash…") { Task { await store.openBin() } }.disabled(store.burping)
                         Button("Look again") { Task { await store.look() } }.disabled(store.burping)
                     }
                     Spacer()
-                    Button("Quit") { NSApp.terminate(nil) }.disabled(store.phase == .eating)
+                    Button("Quit") { NSApp.terminate(nil) }.disabled(store.phase == .eating || store.bin == .emptying)
                 }
                 .buttonStyle(QuietButton())
             }
             .padding(16)
         }
         .frame(width: 340)
+    }
+
+    @ViewBuilder private var junk: some View {
+        headline
+        switch store.phase {
+        case .looking, .eating: EmptyView()
+        case .ready:
+            if !store.places.isEmpty {
+                list
+                Button(eatLabel) { Task { await store.feed() } }
+                    .buttonStyle(BigButton(color: store.confirming ? Color(red: 0.72, green: 0.22, blue: 0.20) : plum))
+                    .disabled(store.menu.isEmpty)
+            }
+        case .done(_, let refused):
+            if refused > 0 {
+                Text("\(refused) left alone because they were in use or had changed.")
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if case .note(let text) = store.bin {
+            Text(text).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func binContents(_ names: [String]) -> some View {
+        let list = VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(names.enumerated()), id: \.offset) { Text($0.element).lineLimit(1).truncationMode(.middle).help($0.element) }
+        }
+        .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+        quip(names.count == 1 ? "1 thing in the Trash" : "\(names.count) things in the Trash")
+        if frozenTime != nil { list } else { ViewThatFits(in: .vertical) { list; ScrollView { list } }.frame(maxHeight: 240) }
+        Button("Delete them for good") { Task { await store.emptyBin() } }
+            .buttonStyle(BigButton(color: Color(red: 0.72, green: 0.22, blue: 0.20)))
+        Button("Keep them") { store.bin = .closed }.buttonStyle(QuietButton())
     }
 
     private var eatLabel: String {

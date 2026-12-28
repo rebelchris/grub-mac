@@ -16,12 +16,14 @@ import SwiftUI
     let confirm = Store(phase: .ready, found: found, chosen: caches); confirm.toggle(Place.all.last!); confirm.confirming = true
     let burp = Store(phase: .done(9_800_000_000, refused: 2), found: [:], chosen: []); burp.burping = true
     let stuffed = Store(phase: .looking, found: Dictionary(uniqueKeysWithValues: [sample("npm", [("content-v2", 32_000_000_000)])]), chosen: [])
+    let bin = Store(phase: .ready, found: [:], chosen: []); bin.bin = .showing(["content-v2", "downloads", "holiday-notes.txt"])
+    let emptied = Store(phase: .ready, found: [:], chosen: []); emptied.bin = .note("Trash emptied. Fine. That was delicious.")
     let states: [(String, Store, ColorScheme)] = [
         ("ready", ready, .light), ("confirm", confirm, .dark),
         ("eating", Store(phase: .eating, found: found, chosen: caches), .light),
         ("burp", burp, .dark),
         ("smug", Store(phase: .done(9_800_000_000, refused: 0), found: [:], chosen: []), .light),
-        ("stuffed", stuffed, .dark),
+        ("stuffed", stuffed, .dark), ("bin", bin, .light), ("emptied", emptied, .dark),
         ("clean", Store(phase: .ready, found: [:], chosen: []), .light),
     ]
     let sheet = HStack(alignment: .top, spacing: 16) {
