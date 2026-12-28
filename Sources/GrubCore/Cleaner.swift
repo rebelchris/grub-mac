@@ -21,6 +21,7 @@ public enum Refusal: Error, Equatable, Sendable {
 }
 
 public struct Meal: Sendable {
+    public init() {}
     public var eaten: [Morsel] = []
     public var refused: [(morsel: Morsel, reason: Refusal)] = []
     public var bytes: Int64 { eaten.reduce(0) { $0 + $1.bytes } }

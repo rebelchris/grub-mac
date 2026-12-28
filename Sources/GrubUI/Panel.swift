@@ -21,6 +21,9 @@ public struct Panel: View {
             case .ready: if !store.places.isEmpty { list; feedControls }
             case .done(_, _, let refused):
                 if refused > 0 { Text("\(refused) left alone because they were in use or had changed.").font(.callout).multilineTextAlignment(.center) }
+                if case .done(1..., .trash, _) = store.phase {
+                    Text("To free it, right-click the Trash in your Dock and choose Empty Trash.").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
                 Button("Look again") { Task { await store.look() } }.controlSize(.large)
             }
             HStack {
@@ -36,11 +39,12 @@ public struct Panel: View {
 
     private var headline: String {
         switch store.phase {
-        case .looking: "Sniffing around…"
-        case .eating: "Munching…"
-        case .ready: store.places.isEmpty ? "Nothing to eat" : "\(size(store.totalBytes)) of junk"
-        case .done(let bytes, .trash, _): "\(size(bytes)) moved to Trash. Empty it to free the space."
-        case .done(let bytes, .permanent, _): "Burp! \(size(bytes)) eaten"
+        case .looking: "What do you want?"
+        case .eating: "Mine. Don’t watch."
+        case .ready: store.places.isEmpty ? "Ugh. Spotless. Disgusting." : "\(size(store.totalBytes)) of junk"
+        case .done(0, _, _): "Hmph. Got nothing."
+        case .done(let bytes, .trash, _): "\(size(bytes)) is in the Trash, still taking up space."
+        case .done(let bytes, .permanent, _): "\(size(bytes)) gone. Fine. That was delicious."
         }
     }
 
@@ -56,9 +60,9 @@ public struct Panel: View {
 
     private var feedControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle("Skip the Trash", isOn: $store.permanent)
+            Toggle("Delete now, skip the Trash", isOn: $store.permanent)
             Button { Task { await store.feed() } } label: {
-                Text(store.confirming ? "Permanently delete \(size(store.menuBytes))?" : "Feed Grub \(size(store.menuBytes))")
+                Text(store.confirming ? "Permanently delete \(size(store.menuBytes))?" : store.permanent ? "Delete \(size(store.menuBytes))" : "Move \(size(store.menuBytes)) to Trash")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent).controlSize(.large)

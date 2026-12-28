@@ -13,5 +13,5 @@ A small garbage monster who lives in the Mac menu bar and eats rebuildable cache
 - The app is sandboxed with no network access, no admin rights and no third-party code.
 - Every item is shown before it is eaten, then checked again right before removal.
 - Links are never followed. Xcode and Chrome caches are skipped while those apps are open.
-- Items go to the Trash unless "Skip the Trash" is on, which asks again and resets after each meal.
+- Items go to the Trash unless "Delete now, skip the Trash" is on, which asks again and resets after each meal.
 - `GrubSnapshots` and `GrubProbe` are development tools and are not in the app.

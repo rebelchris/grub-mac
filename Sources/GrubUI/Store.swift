@@ -12,6 +12,9 @@ public final class Store {
     var permanent = false { didSet { confirming = false } }
     var confirming = false
     var expanded: Set<String> = []
+    /// Counts down to zero while he eats, so the heap shrinks at the real pace.
+    var leftover: Int64?
+    var burping = false
     private let cleaner: Cleaner
 
     public init() {
@@ -33,12 +36,12 @@ public final class Store {
     var totalBytes: Int64 { places.reduce(0) { $0 + bytes($1) } }
 
     /// Rises quickly for the first few gigabytes, full at about 30 GB.
-    var fullness: Double { min(1, log2(1 + Double(totalBytes) / 1e9) / 5) }
+    var fullness: Double { min(1, log2(1 + Double(leftover ?? totalBytes) / 1e9) / 5) }
 
     var mood: Mood {
         switch phase {
         case .eating: .chewing
-        case .done: .burping
+        case .done: burping ? .burping : .smug
         case .looking: .idle
         case .ready: places.isEmpty ? .asleep : .idle
         }
@@ -47,6 +50,7 @@ public final class Store {
     func look() async {
         guard phase != .eating else { return }
         phase = .looking
+        leftover = nil
         confirming = false
         let cleaner = cleaner
         let results = await withTaskGroup(of: (String, [Morsel]).self) { group in
@@ -65,10 +69,21 @@ public final class Store {
         if permanent && !confirming { confirming = true; return }
         let cleaner = cleaner, menu = menu, disposal: Disposal = permanent ? .permanent : .trash
         phase = .eating
-        let meal = await Task.detached(priority: .userInitiated) { cleaner.eat(menu, disposal: disposal) }.value
+        leftover = totalBytes
+        var meal = Meal()
+        for morsel in menu {
+            let bite = await Task.detached(priority: .userInitiated) { cleaner.eat([morsel], disposal: disposal) }.value
+            meal.eaten += bite.eaten
+            meal.refused += bite.refused
+            leftover = (leftover ?? 0) - bite.bytes
+        }
         permanent = false
         found = [:]
         phase = .done(meal.bytes, disposal, refused: meal.refused.count)
+        guard !meal.eaten.isEmpty else { return }
+        burping = true
+        try? await Task.sleep(for: .seconds(2.5))
+        burping = false
     }
 
     func toggle(_ place: Place) {

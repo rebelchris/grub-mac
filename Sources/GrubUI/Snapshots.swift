@@ -14,10 +14,14 @@ import SwiftUI
     let caches = Set(found.filter { $0.key != "installers" }.values.joined().map(\.id))
     let ready = Store(phase: .ready, found: found, chosen: caches); ready.expanded = ["npm"]
     let confirm = Store(phase: .ready, found: found, chosen: caches); confirm.permanent = true; confirm.confirming = true
+    let burp = Store(phase: .done(9_800_000_000, .permanent, refused: 2), found: [:], chosen: []); burp.burping = true
+    let stuffed = Store(phase: .looking, found: Dictionary(uniqueKeysWithValues: [sample("npm", [("content-v2", 32_000_000_000)])]), chosen: [])
     let states: [(String, Store, ColorScheme)] = [
         ("ready", ready, .light), ("confirm", confirm, .dark),
         ("eating", Store(phase: .eating, found: found, chosen: caches), .light),
-        ("burp", Store(phase: .done(9_800_000_000, .permanent, refused: 2), found: [:], chosen: []), .dark),
+        ("burp", burp, .dark),
+        ("smug", Store(phase: .done(9_800_000_000, .trash, refused: 0), found: [:], chosen: []), .light),
+        ("stuffed", stuffed, .dark),
         ("clean", Store(phase: .ready, found: [:], chosen: []), .light),
     ]
     let sheet = HStack(alignment: .top, spacing: 16) {
