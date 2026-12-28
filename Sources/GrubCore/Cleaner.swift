@@ -13,8 +13,6 @@ public struct Morsel: Identifiable, Sendable, Hashable {
     public var id: String { place.id + "/" + name }
 }
 
-public enum Disposal: Sendable { case trash, permanent }
-
 public enum Refusal: Error, Equatable, Sendable {
     case unsafeFolder, unsafeName, changedSinceScan, ownerRunning, notAllowed
     case failed(Int32)
@@ -66,11 +64,11 @@ public struct Cleaner: Sendable {
 
     // MARK: Eat
 
-    public func eat(_ morsels: [Morsel], disposal: Disposal) -> Meal {
+    public func eat(_ morsels: [Morsel]) -> Meal {
         var meal = Meal()
         for morsel in morsels {
             do {
-                try eat(morsel, disposal: disposal)
+                try eat(morsel)
                 meal.eaten.append(morsel)
             } catch {
                 meal.refused.append((morsel, error))
@@ -79,7 +77,7 @@ public struct Cleaner: Sendable {
         return meal
     }
 
-    private func eat(_ morsel: Morsel, disposal: Disposal) throws(Refusal) {
+    private func eat(_ morsel: Morsel) throws(Refusal) {
         guard !ownerIsRunning(morsel.place) else { throw .ownerRunning }
         let folder = try open(morsel.place)
         defer { close(folder) }
@@ -88,18 +86,10 @@ public struct Cleaner: Sendable {
         guard info.st_dev == morsel.device, info.st_ino == morsel.inode,
               info.st_mode & S_IFMT == morsel.type else { throw .changedSinceScan }
 
-        switch disposal {
-        case .permanent:
-            // Relative to the folder we already hold open, so swapping a parent
-            // folder cannot redirect it. Links inside are removed, not followed.
-            let flags = removefile_flags_t(REMOVEFILE_RECURSIVE)
-            guard removefileat(folder, morsel.name, nil, flags) == 0 else { throw .failed(errno) }
-        case .trash:
-            let url = URL(fileURLWithPath: "\(root(morsel.place))/\(morsel.name)")
-            do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) } catch {
-                throw .failed(Int32(truncatingIfNeeded: (error as NSError).code))
-            }
-        }
+        // Relative to the folder we already hold open, so swapping a parent
+        // folder cannot redirect it. Links inside are removed, not followed.
+        let flags = removefile_flags_t(REMOVEFILE_RECURSIVE)
+        guard removefileat(folder, morsel.name, nil, flags) == 0 else { throw .failed(errno) }
     }
 
     // MARK: Checks

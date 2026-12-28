@@ -4,118 +4,187 @@ import SwiftUI
 
 func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
+private let plum = Color(red: 0.47, green: 0.33, blue: 0.52)
+
 public struct Panel: View {
-    @Bindable var store: Store
+    let store: Store
     var frozenTime: Double?
     public init(store: Store) { self.store = store }
 
     public var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             GrubView(mood: store.mood, fullness: store.fullness, frozenTime: frozenTime)
-                .frame(height: 150)
-            Text(headline).font(.system(.title2, design: .rounded, weight: .bold))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            switch store.phase {
-            case .looking, .eating: EmptyView()
-            case .ready: if !store.places.isEmpty { list; feedControls }
-            case .done(_, _, let refused):
-                if refused > 0 { Text("\(refused) left alone because they were in use or had changed.").font(.callout).multilineTextAlignment(.center) }
-                if case .done(1..., .trash, _) = store.phase {
-                    Text("To free it, right-click the Trash in your Dock and choose Empty Trash.").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .frame(height: 156)
+                .padding(.top, 14)
+                .background(alignment: .bottom) { plum.opacity(0.22).frame(height: 22) }
+                .background(plum.opacity(0.12))
+            VStack(spacing: 14) {
+                headline
+                switch store.phase {
+                case .looking, .eating: EmptyView()
+                case .ready:
+                    if !store.places.isEmpty {
+                        list
+                        Button(eatLabel) { Task { await store.feed() } }
+                            .buttonStyle(BigButton(color: store.confirming ? Color(red: 0.72, green: 0.22, blue: 0.20) : plum))
+                            .disabled(store.menu.isEmpty)
+                    }
+                case .done(_, let refused):
+                    if refused > 0 {
+                        Text("\(refused) left alone because they were in use or had changed.")
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                Button("Look again") { Task { await store.look() } }.controlSize(.large)
+                HStack {
+                    if store.phase != .looking && store.phase != .eating {
+                        Button("Look again") { Task { await store.look() } }.disabled(store.burping)
+                    }
+                    Spacer()
+                    Button("Quit") { NSApp.terminate(nil) }.disabled(store.phase == .eating)
+                }
+                .buttonStyle(QuietButton())
             }
-            HStack {
-                if store.phase == .ready { Button("Rescan") { Task { await store.look() } } }
-                Spacer()
-                Button("Quit") { NSApp.terminate(nil) }.disabled(store.phase == .eating)
-            }
-            .buttonStyle(.plain).foregroundStyle(.secondary)
+            .padding(16)
         }
-        .padding(16)
-        .frame(width: 320)
+        .frame(width: 340)
     }
 
-    private var headline: String {
+    private var eatLabel: String {
+        if store.menu.isEmpty { return "Pick something" }
+        if store.confirming { return "Really delete \(store.installers.count == 1 ? "the installer" : "\(store.installers.count) installers") too?" }
+        return "Delete \(size(store.menuBytes))"
+    }
+
+    @ViewBuilder private var headline: some View {
         switch store.phase {
-        case .looking: "What do you want?"
-        case .eating: "Mine. Don’t watch."
-        case .ready: store.places.isEmpty ? "Ugh. Spotless. Disgusting." : "\(size(store.totalBytes)) of junk"
-        case .done(0, _, _): "Hmph. Got nothing."
-        case .done(let bytes, .trash, _): "\(size(bytes)) is in the Trash, still taking up space."
-        case .done(let bytes, .permanent, _): "\(size(bytes)) gone. Fine. That was delicious."
+        case .looking: quip("What do you want?")
+        case .eating: quip("Mine. Don’t watch.")
+        case .ready where store.places.isEmpty: quip("Ugh. Spotless. Disgusting.")
+        case .ready: figure(store.totalBytes, "of junk")
+        case .done(0, _): quip("Hmph. Got nothing.")
+        case .done(let bytes, _):
+            VStack(spacing: 4) { figure(bytes, "freed"); quip("Fine. That was delicious.") }
         }
+    }
+    private func quip(_ text: String) -> some View { Text(text).font(.system(.title3, design: .rounded, weight: .semibold)) }
+    private func figure(_ bytes: Int64, _ word: String) -> some View {
+        Text("\(Text(size(bytes)).font(.system(size: 32, weight: .bold, design: .rounded))) \(Text(word).font(.system(.title3, design: .rounded, weight: .semibold)))")
+            .monospacedDigit()
     }
 
     private var rows: some View {
-        VStack(spacing: 2) { ForEach(store.places) { PlaceRow(place: $0, store: store) } }
+        VStack(spacing: 0) { ForEach(store.places) { PlaceRow(place: $0, store: store) } }
     }
-
     @ViewBuilder private var list: some View {
         if frozenTime != nil { rows } else {
             ViewThatFits(in: .vertical) { rows; ScrollView { rows } }.frame(maxHeight: 340)
         }
     }
-
-    private var feedControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("Delete now, skip the Trash", isOn: $store.permanent)
-            Button { Task { await store.feed() } } label: {
-                Text(store.confirming ? "Permanently delete \(size(store.menuBytes))?" : store.permanent ? "Delete \(size(store.menuBytes))" : "Move \(size(store.menuBytes)) to Trash")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent).controlSize(.large)
-            .tint(store.confirming ? .red : Color(red: 0.47, green: 0.33, blue: 0.52))
-            .disabled(store.menu.isEmpty)
-        }
-    }
 }
 
-private struct PlaceRow: View {
+struct PlaceRow: View {
     let place: Place
     let store: Store
 
     var body: some View {
         let morsels = store.morsels(place), busy = store.isBusy(place), open = store.expanded.contains(place.id)
         let picked = morsels.filter { store.chosen.contains($0.id) }.count
-        VStack(spacing: 4) {
-            HStack(spacing: 8) {
+        let tick: Tick.State = busy || picked == 0 ? .off : picked == morsels.count ? .on : .some
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
                 Button { store.toggle(place) } label: {
-                    Image(systemName: picked == 0 || busy ? "square" : picked == morsels.count ? "checkmark.square.fill" : "minus.square.fill")
-                }
-                .disabled(busy)
-                .accessibilityLabel("\(place.name), \(picked) of \(morsels.count) selected")
-                Button { store.expanded.formSymmetricDifference([place.id]) } label: {
-                    HStack(spacing: 6) {
-                        Text(place.name)
+                    HStack(spacing: 10) {
+                        Tick(state: tick)
+                        Text(place.name).fontWeight(.medium)
                         if busy { Text("open now").foregroundStyle(.secondary) }
-                        Spacer()
-                        Text(size(store.bytes(place))).monospacedDigit().foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(open ? 90 : 0))
+                        Spacer(minLength: 8)
+                        Text(size(store.bytes(place))).monospacedDigit()
                     }
-                    .contentShape(Rectangle())
                 }
-                .help("~/\(place.path)")
+                .buttonStyle(RowButton(height: 34)).disabled(busy)
+                .accessibilityValue("\(picked) of \(morsels.count) selected")
+                Button { store.expanded.formSymmetricDifference([place.id]) } label: {
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 14)
+                }
+                .buttonStyle(RowButton(height: 34)).fixedSize()
+                .accessibilityLabel(open ? "Hide \(place.name) items" : "Show \(place.name) items")
             }
-            .frame(minHeight: 24)
+            .help("~/\(place.path)")
             if open {
                 ForEach(morsels) { morsel in
                     Button { store.toggle(morsel) } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: store.chosen.contains(morsel.id) && !busy ? "checkmark.square.fill" : "square")
+                        HStack(spacing: 10) {
+                            Tick(state: store.chosen.contains(morsel.id) && !busy ? .on : .off)
                             Text(morsel.name).lineLimit(1).truncationMode(.middle)
-                            Spacer()
+                            Spacer(minLength: 8)
                             Text(size(morsel.bytes)).monospacedDigit().foregroundStyle(.secondary)
                         }
-                        .font(.callout).contentShape(Rectangle())
+                        .font(.callout)
                     }
-                    .disabled(busy).help("~/\(place.path)/\(morsel.name)").padding(.leading, 24)
+                    .buttonStyle(RowButton(height: 28)).disabled(busy)
+                    .help("~/\(place.path)/\(morsel.name)")
+                    .padding(.leading, 26).padding(.trailing, 30)
                 }
             }
         }
-        .buttonStyle(.plain)
+    }
+}
+
+private struct Tick: View {
+    enum State { case off, some, on }
+    let state: State
+    var body: some View {
+        RoundedRectangle(cornerRadius: 5)
+            .fill(state == .off ? Color.primary.opacity(0.06) : plum)
+            .strokeBorder(state == .off ? Color.primary.opacity(0.35) : .clear, lineWidth: 1.5)
+            .overlay {
+                if state != .off {
+                    Image(systemName: state == .on ? "checkmark" : "minus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
+                }
+            }
+            .frame(width: 18, height: 18)
+    }
+}
+
+/// The whole rectangle is clickable, not only the parts with ink on them.
+private struct RowButton: ButtonStyle {
+    let height: Double
+    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration, height: height) }
+    private struct Row: View {
+        let configuration: Configuration, height: Double
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: height)
+                .background(Color.primary.opacity(!enabled ? 0 : configuration.isPressed ? 0.12 : hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+                .opacity(enabled ? 1 : 0.5)
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+private struct BigButton: ButtonStyle {
+    let color: Color
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit().foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(color.opacity(configuration.isPressed ? 0.8 : 1), in: RoundedRectangle(cornerRadius: 11))
+            .contentShape(Rectangle())
+            .opacity(enabled ? 1 : 0.45)
+    }
+}
+
+private struct QuietButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.foregroundStyle(.secondary)
+            .padding(.horizontal, 8).frame(minHeight: 26).contentShape(Rectangle())
+            .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
     }
 }
 
@@ -124,7 +193,10 @@ public struct GrubScene: Scene {
     public init() {}
     public var body: some Scene {
         MenuBarExtra {
-            Panel(store: store).task { if store.phase == .looking || store.phase == .ready { await store.look() } }
+            Panel(store: store)
+                .task { await store.look() }
+                // Look afresh each time the panel opens.
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in Task { await store.look() } }
         } label: { Image(nsImage: menuBarIcon) }
         .menuBarExtraStyle(.window)
     }

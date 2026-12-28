@@ -4,17 +4,19 @@ import Observation
 
 @MainActor @Observable
 public final class Store {
-    enum Phase: Equatable { case looking, ready, eating, done(Int64, Disposal, refused: Int) }
+    enum Phase: Equatable { case looking, ready, eating, done(Int64, refused: Int) }
 
     var phase = Phase.looking
     var found: [String: [Morsel]] = [:]
     var chosen: Set<String> = []
-    var permanent = false { didSet { confirming = false } }
     var confirming = false
     var expanded: Set<String> = []
     /// Counts down to zero while he eats, so the heap shrinks at the real pace.
     var leftover: Int64?
     var burping = false
+    /// What the user ticked or unticked, kept when the panel is reopened.
+    private var decisions: [String: Bool] = [:]
+    private var scanning = false
     private let cleaner: Cleaner
 
     public init() {
@@ -33,6 +35,7 @@ public final class Store {
     func isBusy(_ place: Place) -> Bool { cleaner.ownerIsRunning(place) }
     var menu: [Morsel] { places.filter { !isBusy($0) }.flatMap(morsels).filter { chosen.contains($0.id) } }
     var menuBytes: Int64 { menu.reduce(0) { $0 + $1.bytes } }
+    var installers: [Morsel] { menu.filter { !$0.place.selectedByDefault } }
     var totalBytes: Int64 { places.reduce(0) { $0 + bytes($1) } }
 
     /// Rises quickly for the first few gigabytes, full at about 30 GB.
@@ -48,7 +51,9 @@ public final class Store {
     }
 
     func look() async {
-        guard phase != .eating else { return }
+        guard phase != .eating, !scanning, !burping else { return }
+        scanning = true
+        defer { scanning = false }
         phase = .looking
         leftover = nil
         confirming = false
@@ -60,39 +65,40 @@ public final class Store {
             return all
         }
         found = results
-        chosen = Set(Place.all.filter(\.selectedByDefault).flatMap { results[$0.id] ?? [] }.map(\.id))
+        chosen = Set(results.values.joined().filter { decisions[$0.id] ?? $0.place.selectedByDefault }.map(\.id))
         phase = .ready
     }
 
     func feed() async {
         guard phase == .ready, !menu.isEmpty else { return }
-        if permanent && !confirming { confirming = true; return }
-        let cleaner = cleaner, menu = menu, disposal: Disposal = permanent ? .permanent : .trash
+        if !installers.isEmpty && !confirming { confirming = true; return }
+        let cleaner = cleaner, menu = menu
         phase = .eating
         leftover = totalBytes
         var meal = Meal()
         for morsel in menu {
-            let bite = await Task.detached(priority: .userInitiated) { cleaner.eat([morsel], disposal: disposal) }.value
+            let bite = await Task.detached(priority: .userInitiated) { cleaner.eat([morsel]) }.value
             meal.eaten += bite.eaten
             meal.refused += bite.refused
             leftover = (leftover ?? 0) - bite.bytes
         }
-        permanent = false
+        confirming = false
         found = [:]
-        phase = .done(meal.bytes, disposal, refused: meal.refused.count)
+        phase = .done(meal.bytes, refused: meal.refused.count)
         guard !meal.eaten.isEmpty else { return }
         burping = true
         try? await Task.sleep(for: .seconds(2.5))
         burping = false
     }
 
-    func toggle(_ place: Place) {
-        let ids = morsels(place).map(\.id)
+    func toggle(_ place: Place) { set(morsels(place), to: !morsels(place).allSatisfy { chosen.contains($0.id) }) }
+    func toggle(_ morsel: Morsel) { set([morsel], to: !chosen.contains(morsel.id)) }
+
+    private func set(_ morsels: [Morsel], to ticked: Bool) {
         confirming = false
-        if ids.allSatisfy(chosen.contains) { chosen.subtract(ids) } else { chosen.formUnion(ids) }
-    }
-    func toggle(_ morsel: Morsel) {
-        confirming = false
-        chosen.formSymmetricDifference([morsel.id])
+        for morsel in morsels {
+            decisions[morsel.id] = ticked
+            if ticked { chosen.insert(morsel.id) } else { chosen.remove(morsel.id) }
+        }
     }
 }

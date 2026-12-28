@@ -32,7 +32,7 @@ let installers = Place(id: "i", name: "i", path: "Downloads", rule: .installers(
     let found = cleaner.scan(cache)
     #expect(found.map(\.name) == ["a"])
     #expect(found[0].bytes > 0)
-    #expect(cleaner.eat(found, disposal: .permanent).eaten.count == 1)
+    #expect(cleaner.eat(found).eaten.count == 1)
     #expect(!home.has("Caches/tool/a") && home.has("Caches/tool") && home.has("Caches/other/keep"))
 }
 
@@ -41,7 +41,7 @@ let installers = Place(id: "i", name: "i", path: "Downloads", rule: .installers(
     try home.file("precious/photo"); try home.file("Caches/tool/a/x")
     try home.link("Caches/tool/a/escape", to: "precious")
     let cleaner = Cleaner(home: home.path)
-    #expect(cleaner.eat(cleaner.scan(cache), disposal: .permanent).eaten.count == 1)
+    #expect(cleaner.eat(cleaner.scan(cache)).eaten.count == 1)
     #expect(home.has("precious/photo"))
 }
 
@@ -70,9 +70,7 @@ let installers = Place(id: "i", name: "i", path: "Downloads", rule: .installers(
     let found = cleaner.scan(cache)
     try FileManager.default.moveItem(atPath: home.path + "/Caches/tool", toPath: home.path + "/moved")
     try home.link("Caches/tool", to: "precious")
-    for way in [Disposal.trash, .permanent] {
-        #expect(cleaner.eat(found, disposal: way).refused.first?.reason == .unsafeFolder)
-    }
+    #expect(cleaner.eat(found).refused.first?.reason == .unsafeFolder)
     #expect(home.has("precious/a"))
 }
 
@@ -83,7 +81,7 @@ let installers = Place(id: "i", name: "i", path: "Downloads", rule: .installers(
     let found = cleaner.scan(cache)
     try home.file("new"); try FileManager.default.moveItem(atPath: home.path + "/Caches/tool/a", toPath: home.path + "/old")
     try FileManager.default.moveItem(atPath: home.path + "/new", toPath: home.path + "/Caches/tool/a")
-    #expect(cleaner.eat(found, disposal: .permanent).refused.first?.reason == .changedSinceScan)
+    #expect(cleaner.eat(found).refused.first?.reason == .changedSinceScan)
     #expect(home.has("Caches/tool/a"))
 }
 
@@ -92,7 +90,7 @@ func refusesNamesThatAreNotDirectChildren(name: String) throws {
     let home = try Home()
     try home.file("Caches/tool/a/b"); try home.file("Caches/other/keep")
     let bad = Morsel(place: cache, name: name, bytes: 0, device: 0, inode: 0, type: 0)
-    #expect(Cleaner(home: home.path).eat([bad], disposal: .permanent).refused.first?.reason == .unsafeName)
+    #expect(Cleaner(home: home.path).eat([bad]).refused.first?.reason == .unsafeName)
     #expect(home.has("Caches/other/keep") && home.has("Caches/tool/a/b"))
 }
 
@@ -100,7 +98,7 @@ func refusesNamesThatAreNotDirectChildren(name: String) throws {
     let home = try Home()
     try home.file("Caches/tool/a")
     let cleaner = Cleaner(home: home.path, isRunning: { $0 == "app.owner" })
-    #expect(cleaner.eat(cleaner.scan(cache), disposal: .permanent).refused.first?.reason == .ownerRunning)
+    #expect(cleaner.eat(cleaner.scan(cache)).refused.first?.reason == .ownerRunning)
     #expect(home.has("Caches/tool/a"))
 }
 

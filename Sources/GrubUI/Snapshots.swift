@@ -13,14 +13,14 @@ import SwiftUI
     ])
     let caches = Set(found.filter { $0.key != "installers" }.values.joined().map(\.id))
     let ready = Store(phase: .ready, found: found, chosen: caches); ready.expanded = ["npm"]
-    let confirm = Store(phase: .ready, found: found, chosen: caches); confirm.permanent = true; confirm.confirming = true
-    let burp = Store(phase: .done(9_800_000_000, .permanent, refused: 2), found: [:], chosen: []); burp.burping = true
+    let confirm = Store(phase: .ready, found: found, chosen: caches); confirm.toggle(Place.all.last!); confirm.confirming = true
+    let burp = Store(phase: .done(9_800_000_000, refused: 2), found: [:], chosen: []); burp.burping = true
     let stuffed = Store(phase: .looking, found: Dictionary(uniqueKeysWithValues: [sample("npm", [("content-v2", 32_000_000_000)])]), chosen: [])
     let states: [(String, Store, ColorScheme)] = [
         ("ready", ready, .light), ("confirm", confirm, .dark),
         ("eating", Store(phase: .eating, found: found, chosen: caches), .light),
         ("burp", burp, .dark),
-        ("smug", Store(phase: .done(9_800_000_000, .trash, refused: 0), found: [:], chosen: []), .light),
+        ("smug", Store(phase: .done(9_800_000_000, refused: 0), found: [:], chosen: []), .light),
         ("stuffed", stuffed, .dark),
         ("clean", Store(phase: .ready, found: [:], chosen: []), .light),
     ]
@@ -44,4 +44,31 @@ import SwiftUI
     host.cacheDisplay(in: host.bounds, to: bitmap)
     guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
     try png.write(to: folder.appendingPathComponent("grub.png"))
+}
+
+/// Sends real mouse clicks across one row and reports any spot that does not tick it.
+@MainActor public func checkClicks() -> String {
+    let place = Place.all[0], morsel = Morsel(sample: "content-v2", in: place, bytes: 1_000_000)
+    let store = Store(phase: .ready, found: [place.id: [morsel]], chosen: [])
+    let host = NSHostingView(rootView: PlaceRow(place: place, store: store).frame(width: 300))
+    host.frame = NSRect(origin: .zero, size: host.fittingSize)
+    let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = host
+    window.setFrameOrigin(NSPoint(x: -5000, y: -5000))
+    window.orderFrontRegardless()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    var tried = 0, missed: [String] = []
+    for x in stride(from: 4.0, to: 260, by: 8) {
+        for y in stride(from: 3.0, to: host.frame.height - 2, by: 5) {
+            let before = store.chosen
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+            tried += 1
+            if store.chosen == before { missed.append("\(Int(x)),\(Int(y))") }
+        }
+    }
+    return "clicks: \(tried), missed: \(missed.count) \(missed.prefix(12))"
 }
