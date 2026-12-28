@@ -38,7 +38,7 @@ public final class Store {
     func isBusy(_ place: Place) -> Bool { cleaner.ownerIsRunning(place) }
     var menu: [Morsel] { places.filter { !isBusy($0) }.flatMap(morsels).filter { chosen.contains($0.id) } }
     var menuBytes: Int64 { menu.reduce(0) { $0 + $1.bytes } }
-    var installers: [Morsel] { menu.filter { !$0.place.selectedByDefault } }
+    var installers: [Morsel] { menu.filter(\.place.needsSecondClick) }
     var totalBytes: Int64 { places.reduce(0) { $0 + bytes($1) } }
 
     /// Rises quickly for the first few gigabytes, full at about 30 GB.

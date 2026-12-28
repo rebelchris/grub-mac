@@ -8,6 +8,8 @@
 	<true/>
 	<key>com.apple.security.files.downloads.read-write</key>
 	<true/>
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
 	<key>com.apple.security.temporary-exception.apple-events</key>
 	<array>
 		<string>com.apple.finder</string>
@@ -23,6 +25,22 @@
 		<string>/Library/Caches/Homebrew/</string>
 		<string>/Library/Developer/Xcode/DerivedData/</string>
 		<string>/Library/Caches/Google/Chrome/</string>
+		<string>/.cache/uv/</string>
+		<string>/.cache/pre-commit/</string>
+		<string>/Library/Caches/CocoaPods/</string>
+		<string>/Library/Caches/org.swift.swiftpm/</string>
+		<string>/Library/Caches/golangci-lint/</string>
+		<string>/Library/Caches/Firefox/</string>
+		<string>/Library/Application Support/Slack/Cache/</string>
+		<string>/Library/Application Support/Linear/Cache/</string>
+		<string>/Library/Application Support/Linear/Code Cache/</string>
+		<string>/Library/Application Support/discord/Cache/</string>
+		<string>/.npm/_npx/</string>
+		<string>/Library/Caches/ms-playwright/</string>
+		<string>/.gradle/wrapper/dists/</string>
+		<string>/.pulumi/plugins/</string>
+		<string>/.minikube/cache/</string>
+		<string>/Library/Developer/Xcode/iOS DeviceSupport/</string>
 	</array>
 </dict>
 </plist>

@@ -48,6 +48,20 @@ import SwiftUI
     try png.write(to: folder.appendingPathComponent("grub.png"))
 }
 
+/// Runs a real survey of a folder and draws the result.
+@MainActor public func renderBig(_ folder: String, to output: URL) async throws {
+    let finder = BigFinder(), began = Date()
+    await finder.survey(folder)
+    print("survey:", String(format: "%.1fs", Date().timeIntervalSince(began)), size(finder.total), "closed:", finder.closed)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640), styleMask: .borderless, backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: BigWindow(finder: finder).background(Color(white: 0.96)).environment(\.colorScheme, .light))
+    window.contentView = host
+    try await Task.sleep(for: .seconds(0.5))
+    guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+    try bitmap.representation(using: .png, properties: [:])?.write(to: output)
+}
+
 /// Sends real mouse clicks across one row and reports any spot that does not tick it.
 @MainActor public func checkClicks() -> String {
     let place = Place.all[0], morsel = Morsel(sample: "content-v2", in: place, bytes: 1_000_000)

@@ -4,11 +4,12 @@ import SwiftUI
 
 func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
-private let plum = Color(red: 0.47, green: 0.33, blue: 0.52)
+let plum = Color(red: 0.47, green: 0.33, blue: 0.52)
 
 public struct Panel: View {
     let store: Store
     var frozenTime: Double?
+    @Environment(\.openWindow) private var openWindow
     public init(store: Store) { self.store = store }
 
     public var body: some View {
@@ -27,6 +28,7 @@ public struct Panel: View {
                 }
                 HStack {
                     if store.phase != .looking && store.phase != .eating && !store.binIsBusy {
+                        Button("What’s big?") { NSApp.activate(); openWindow(id: "big") }
                         Button("Empty Trash…") { Task { await store.openBin() } }.disabled(store.burping)
                         Button("Look again") { Task { await store.look() } }.disabled(store.burping)
                     }
@@ -191,7 +193,7 @@ private struct RowButton: ButtonStyle {
     }
 }
 
-private struct BigButton: ButtonStyle {
+struct BigButton: ButtonStyle {
     let color: Color
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
@@ -204,7 +206,7 @@ private struct BigButton: ButtonStyle {
     }
 }
 
-private struct QuietButton: ButtonStyle {
+struct QuietButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.foregroundStyle(.secondary)
@@ -215,14 +217,20 @@ private struct QuietButton: ButtonStyle {
 
 public struct GrubScene: Scene {
     @State private var store = Store()
+    @State private var finder = BigFinder()
     public init() {}
     public var body: some Scene {
         MenuBarExtra {
             Panel(store: store)
                 .task { await store.look() }
                 // Look afresh each time the panel opens.
-                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in Task { await store.look() } }
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+                    guard (note.object as? NSWindow)?.title != BigWindow.title else { return }
+                    Task { await store.look() }
+                }
         } label: { Image(nsImage: menuBarIcon) }
         .menuBarExtraStyle(.window)
+        Window(BigWindow.title, id: "big") { BigWindow(finder: finder) }
+            .defaultSize(width: 560, height: 640)
     }
 }

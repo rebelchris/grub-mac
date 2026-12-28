@@ -13,6 +13,7 @@ A small garbage monster who lives in the Mac menu bar and eats rebuildable cache
 - The app is sandboxed with no network access, no admin rights and no third-party code.
 - Every item is shown before it is eaten, then checked again right before removal.
 - The Trash is emptied by Finder, after showing what is in it and a second click. macOS asks once for permission, on the first use.
+- "What’s big?" only looks. macOS gives it read-only access to the folder you pick, until Grub quits. It cannot delete.
 - Links are never followed. Xcode and Chrome caches are skipped while those apps are open.
 - Eating deletes for good, so the space is really freed. Installers are never ticked for you and need a second click.
 - `GrubSnapshots` and `GrubProbe` are development tools and are not in the app.
