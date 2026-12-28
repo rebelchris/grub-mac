@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// A file or folder and what is known about it. Looking only: nothing here can change a file.
+/// A file or folder and what is known about it.
 public struct Find: Identifiable, Sendable, Hashable {
     public let path: String
     public var bytes: Int64 = 0
@@ -11,6 +11,10 @@ public struct Find: Identifiable, Sendable, Hashable {
     public var changed: Date?
     public var isFolder = false
     public var isProject = false
+    /// Has a git repository somewhere inside, which may hold work that is nowhere else.
+    public var containsGit = false
+    var device: dev_t = 0
+    var inode: ino_t = 0
 
     public init(path: String, bytes: Int64 = 0, changed: Date? = nil, isFolder: Bool = false) {
         self.path = path
@@ -50,7 +54,7 @@ public struct Explorer: Sendable {
         guard levels > 0, let names = try? FileManager.default.contentsOfDirectory(atPath: path) else { return walk(path) }
         var rootInfo = stat()
         guard lstat(path, &rootInfo) == 0 else { return Survey(root: Find(path: path)) }
-        let device = rootInfo.st_dev, ownBytes = Int64(rootInfo.st_blocks) * 512
+        let device = rootInfo.st_dev, inode = rootInfo.st_ino, ownBytes = Int64(rootInfo.st_blocks) * 512
         return await withTaskGroup(of: Survey.self) { group in
             for name in names {
                 group.addTask(priority: .utility) {
@@ -63,6 +67,7 @@ public struct Explorer: Sendable {
             }
             var whole = Survey(root: Find(path: path, isFolder: true))
             var top = Level(folder: Find(path: path, bytes: ownBytes, isFolder: true))
+            (top.folder.device, top.folder.inode) = (device, inode)
             for await part in group {
                 add(part.root, to: &top)
                 whole.contents.merge(part.contents) { a, _ in a }
@@ -87,7 +92,10 @@ public struct Explorer: Sendable {
             switch kind {
             case FTS_D:
                 var folder = Find(path: String(cString: entry.pointee.fts_path), isFolder: true)
-                if let info = entry.pointee.fts_statp { folder.bytes = Int64(info.pointee.st_blocks) * 512 }
+                if let info = entry.pointee.fts_statp {
+                    folder.bytes = Int64(info.pointee.st_blocks) * 512
+                    (folder.device, folder.inode) = (info.pointee.st_dev, info.pointee.st_ino)
+                }
                 stack.append(Level(folder: folder))
             case FTS_DP, FTS_DNR:
                 if kind == FTS_DNR { survey.closed += 1 }
@@ -104,8 +112,10 @@ public struct Explorer: Sendable {
     }
 
     private func file(_ path: String, _ info: stat) -> Find {
-        Find(path: path, bytes: Int64(info.st_blocks) * 512,
+        var find = Find(path: path, bytes: Int64(info.st_blocks) * 512,
              changed: info.st_mode & S_IFMT == S_IFREG ? Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec)) : nil)
+        (find.device, find.inode) = (info.st_dev, info.st_ino)
+        return find
     }
 
     private struct Level {
@@ -121,6 +131,7 @@ public struct Explorer: Sendable {
             level.folder.changed = max(level.folder.changed ?? changed, changed)
         }
         if [".git", "package.json", "go.mod", "Cargo.toml", "Package.swift"].contains(kid.name) { level.folder.isProject = true }
+        if kid.name == ".git" || kid.containsGit { level.folder.containsGit = true }
         if kid.bytes >= minimum { level.kids.append(kid) }
     }
 

@@ -54,6 +54,7 @@ import SwiftUI
     let finder = BigFinder(), began = Date()
     await finder.survey(folder)
     print("survey:", String(format: "%.1fs", Date().timeIntervalSince(began)), size(finder.total), "closed:", finder.closed)
+    finder.asking = finder.rows.dropFirst().first?.path
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640), styleMask: .borderless, backing: .buffered, defer: false)
     let host = NSHostingView(rootView: BigWindow(finder: finder).background(Color(white: 0.96)).environment(\.colorScheme, .light))
     window.contentView = host

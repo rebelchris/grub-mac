@@ -8,6 +8,11 @@ final class BigFinder {
     var trail: [Find] = []
     var looking = false
     var closed = 0
+    /// The row waiting for a second click, the one being removed, and how the last one went.
+    var asking: String?
+    var removing: String?
+    var note: String?
+    private let remover = Remover()
     private var survey: Survey?
     private var early: [Find] = []
     private var job: Task<Void, Never>?
@@ -32,9 +37,34 @@ final class BigFinder {
         job = Task { await survey(url.path) }
     }
 
+    func way(for find: Find) -> Remover.Way? { looking ? nil : remover.way(for: find) }
+
+    func remove(_ find: Find) async {
+        guard asking == find.path, removing == nil, let way = way(for: find) else { return }
+        (asking, removing, note) = (nil, find.path, nil)
+        let remover = remover
+        let problem = await Task.detached(priority: .userInitiated) { () -> Refusal? in
+            do throws(Refusal) { try remover.remove(find); return nil } catch { return error }
+        }.value
+        removing = nil
+        guard problem == nil else {
+            note = problem == .changedSinceScan || problem == .unsafeFolder
+                ? "\(find.name) changed since I looked, so I left it. Choose the folder again."
+                : "I could not finish removing \(find.name). Choose the folder again to see what is left."
+            return
+        }
+        survey?.forget(find)
+        for i in trail.indices where find.path.hasPrefix(trail[i].path + "/") {
+            trail[i].bytes = max(0, trail[i].bytes - find.bytes)
+        }
+        note = way == .delete ? "\(size(find.bytes)) deleted. Fine. That was delicious."
+            : "\(size(find.bytes)) moved to the Trash. Tick Empty the Trash in Grub’s menu to free the space."
+    }
+
     func stop() { job?.cancel() }
 
     func survey(_ path: String) async {
+        (asking, note) = (nil, nil)
         (looking, early, survey, closed, trail) = (true, [], nil, 0, [Find(path: path, isFolder: true)])
         let result = await Explorer().survey(path) { find in
             Task { @MainActor in if self.looking, self.trail.first?.path == path { self.early.append(find) } }
@@ -96,6 +126,7 @@ struct BigWindow: View {
                     .padding(10)
                     if !finder.looking && finder.rows.isEmpty { Text("Only small stuff in here.").padding(30) }
                 }
+                if let note = finder.note { Text(note).fixedSize(horizontal: false, vertical: true).padding(12) }
                 if finder.closed > 0 {
                     Text("macOS kept \(finder.closed) folders closed, so some sizes are too low.").font(.callout).foregroundStyle(.secondary).padding(12)
                 }
@@ -115,7 +146,7 @@ struct BigWindow: View {
                 Text(finder.looking ? "Sniffing around…" : size(finder.total)).monospacedDigit().foregroundStyle(.secondary)
             }
             Spacer()
-            if finder.looking { Button("Stop") { finder.stop() } } else { Button("Choose another") { finder.choose() } }
+            if finder.looking { Button("Stop") { finder.stop() } } else { Button("Choose another") { finder.choose() }.disabled(finder.removing != nil) }
         }
     }
 }
@@ -125,7 +156,8 @@ private struct BigRow: View {
     @State private var hovering = false
 
     var body: some View {
-        let note = explain(find), opens = finder.canOpen(find)
+        let note = explain(find), opens = finder.canOpen(find), way = finder.way(for: find)
+        VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 4) {
             Button { if opens { finder.trail.append(find) } } label: {
                 HStack(spacing: 12) {
@@ -152,6 +184,26 @@ private struct BigRow: View {
                 Image(systemName: "magnifyingglass").frame(width: 30, height: 30).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(.secondary).help("Show in Finder").accessibilityLabel("Show \(find.name) in Finder")
+            if finder.removing == find.path { ProgressView().controlSize(.small).frame(width: 30, height: 30) } else {
+                Button { finder.asking = finder.asking == find.path ? nil : find.path } label: {
+                    Image(systemName: "trash").frame(width: 30, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(.secondary).help("Remove").accessibilityLabel("Remove \(find.name)")
+                .disabled(way == nil || finder.removing != nil).opacity(way == nil ? 0 : 1)
+            }
+        }
+        if finder.asking == find.path, let way {
+            HStack(spacing: 8) {
+                if find.containsGit {
+                    Text("Has git history. Work you haven’t pushed goes with it.").font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Button("Keep") { finder.asking = nil }
+                Button(way == .delete ? "Delete for good" : "Move to Trash") { Task { await finder.remove(find) } }
+                    .buttonStyle(.borderedProminent).tint(Color(red: 0.72, green: 0.22, blue: 0.20))
+            }
+            .padding(.leading, 40).padding(.trailing, 8).padding(.bottom, 10)
+        }
         }
         .background(Color.primary.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 8))
         .onHover { hovering = $0 }
