@@ -30,7 +30,7 @@ public struct Panel: View {
                     if store.phase != .looking && store.phase != .eating && !store.binIsBusy {
                         Button("What’s big?") { NSApp.activate(); openWindow(id: "big") }
                         Button("Empty Trash…") { Task { await store.openBin() } }.disabled(store.burping)
-                        Button("Look again") { Task { await store.look() } }.disabled(store.burping)
+                        Button("Rescan") { Task { await store.look() } }.disabled(store.burping)
                     }
                     Spacer()
                     Button("Quit") { NSApp.terminate(nil) }.disabled(store.phase == .eating || store.bin == .emptying)
