@@ -26,7 +26,7 @@ public struct Panel: View {
                 case .showing(let names): binContents(names)
                 case .closed, .note: junk
                 }
-                HStack {
+                HStack(spacing: 2) {
                     if store.phase != .looking && store.phase != .eating && !store.binIsBusy {
                         Button("What’s big?") { NSApp.activate(); openWindow(id: "big") }
                         Button("Empty Trash…") { Task { await store.openBin() } }.disabled(store.burping)
@@ -209,7 +209,7 @@ struct BigButton: ButtonStyle {
 struct QuietButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(.secondary)
+        configuration.label.lineLimit(1).fixedSize().foregroundStyle(.secondary)
             .padding(.horizontal, 8).frame(minHeight: 26).contentShape(Rectangle())
             .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
     }
