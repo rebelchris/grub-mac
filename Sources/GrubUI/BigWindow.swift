@@ -17,6 +17,10 @@ final class BigFinder {
     private var early: [Find] = []
     private var job: Task<Void, Never>?
 
+    init() {}
+    /// Made-up results for pictures. Never touches the disk.
+    init(sample: Survey) { (survey, trail) = (sample, [sample.root]) }
+
     var total: Int64 { trail.last?.bytes ?? 0 }
     var rows: [Find] {
         if looking { return early.sorted { $0.bytes > $1.bytes } }

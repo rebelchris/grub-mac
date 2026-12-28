@@ -59,6 +59,10 @@ public struct Remover: Sendable {
 }
 
 extension Survey {
+    public init(sample root: Find, contents: [Find]) {
+        self.init(root: root, contents: [root.path: contents])
+    }
+
     /// Takes something out of the results, along with its share of every folder above it.
     public mutating func forget(_ gone: Find) {
         func holds(_ find: Find) -> Bool { gone.path.hasPrefix(find.path == "/" ? "/" : find.path + "/") }
